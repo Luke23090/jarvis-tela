@@ -1,2 +1,133 @@
-# jarvis-tela
-J.A.R.V.I.S. Tela: veja e controle o celular Android pelo Termux, com ADB sem fio, MJPEG e tunel cloudflared.
+# J.A.R.V.I.S. Tela — controle do celular pelo Termux
+
+Faz o J.A.R.V.I.S. ver e controlar a tela de um celular Android sem root e sem PC. Tudo roda no Termux, no próprio aparelho:
+
+- captura a tela com `adb exec-out screencap -p` e entrega em JPEG (MJPEG);
+- traduz toques, arrastos, texto e teclas em `adb shell input ...`;
+- pareia a Depuração sem fio do Android com o próprio aparelho (`adb pair` e `adb connect` em `127.0.0.1`);
+- mantém o Termux vivo com `termux-wake-lock` e comandos de bateria via ADB;
+- publica o painel por um endereço `https://...trycloudflare.com` temporário do `cloudflared`;
+- protege tudo com um token aleatório gerado na instalação.
+
+## Comando único
+
+No Termux, cole e execute:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Luke23090/jarvis-tela/main/install.sh | bash
+```
+
+O instalador:
+
+1. instala `python`, `python-pillow`, `android-tools` (ADB), `cloudflared`, `libqrencode` (QR) e `termux-tools`;
+2. instala o comando `jarvis` em `$PREFIX/bin` e o servidor em `~/.local/share/jarvis-tela/`;
+3. gera o token em `~/.config/jarvis/token` com permissão `600`;
+4. abre o assistente de pareamento do ADB, se houver terminal;
+5. mostra os próximos passos.
+
+Se preferir baixar o instalador antes de executar: `curl -fsSL -O https://raw.githubusercontent.com/Luke23090/jarvis-tela/main/install.sh` e depois `bash install.sh`. Nesse caso ele baixa o servidor do GitHub e instala igual.
+
+No GitHub, o servidor viaja compactado (gzip + base64) em 18 partes na pasta `payload/`; o instalador baixa, junta, descompacta e confere antes de instalar. Nesta pasta versionada fica o código-fonte legível `jarvis.py` (o mesmo conteúdo).
+
+## O que fazer no celular, passo a passo
+
+1. **Abra o Termux** (use a versão do F-Droid ou do GitHub; a da Play Store é antiga) e rode o comando único acima.
+2. **Ative as Opções do desenvolvedor**: Configurações > Sobre o telefone > toque 7 vezes em "Número da versão".
+3. **Ative a Depuração sem fio**: Configurações > Opções do desenvolvedor > Depuração sem fio. Mantenha o celular conectado ao Wi-Fi.
+4. **Pareie quando o instalador pedir**:
+   - toque em **"Parear dispositivo com código"** e deixe a janela aberta;
+   - informe a **porta de pareamento** e o **código de 6 dígitos** que aparecem na janela (se o Termux detectar a porta sozinho, só pressione Enter);
+   - depois de pareado, feche a janela de pareamento, veja a tela "Depuração sem fio" e informe a **porta de conexão** (o instalador também tenta detectar sozinho).
+5. **Permita que o Termux fique ligado**: Configurações > Apps > Termux > Bateria > **Sem restrições** (ou "Não otimizar"). Deixe a notificação do Termux ativa e não feche o app pelos recentes.
+6. **Inicie**: digite `jarvis`. Aparece "Entrando no servidor..." e depois o link público.
+7. **Mande o link para o J.A.R.V.I.S.**: copie a linha do link (ou leia o QR com o celular) e envie neste chat. A IA abre o link, cai no painel e controla a tela.
+
+Para parear de novo depois (por exemplo, depois de reiniciar o celular ou desligar a Depuração sem fio): `jarvis pair`. Se o servidor estiver rodando, abra outra sessão do Termux para parear.
+
+## Como usar o painel
+
+- **Tela**: toque/clique = `tap`; segure e arraste = `swipe` (rolar, trocar de tela, abrir menus).
+- **Modos**: "Tempo real" usa MJPEG contínuo. "Quadros" busca um JPEG novo várias vezes por segundo. Se o MJPEG não passar pelo túnel, o painel troca para "Quadros" sozinho.
+- **Teclas**: Voltar, Início (Home), Recentes, Enter, Apagar, Tab, Esc, Menu, direcionais, Volume, Buscar, Acordar, Dormir e páginas.
+- **Digitar**: campo de texto com "Digitar" e "Digitar + Enter". O `input text` do ADB aceita texto sem acento; para acentos e emojis, use o teclado do próprio celular.
+- Aplicativos que bloqueiam captura por segurança (bancos, alguns vídeos) podem aparecer pretos.
+
+Rotas para a IA, todas protegidas pelo token: `/` (painel), `/stream` (MJPEG), `/frame.jpg` (último quadro; `?fresh=1` captura um novo) e `/api/status`.
+
+## Manter vivo e reconectar
+
+- `jarvis` chama `termux-wake-lock` e, ao sair, `termux-wake-unlock`.
+- Quando o ADB conecta, o servidor pede ao Android, via ADB:
+  - `dumpsys deviceidle whitelist +com.termux` (lista branca de bateria);
+  - `appops set com.termux RUN_ANY_IN_BACKGROUND allow`;
+  - `am set-standby-bucket com.termux active`;
+  - `settings put global settings_enable_monitor_phantom_procs false`.
+  Alguns Androids recusam parte desses comandos; o ajuste manual em Bateria > Sem restrições continua valendo.
+- Um laço verifica o ADB a cada 5 segundos e tenta reconectar pela última porta e por portas anunciadas pelo Android (`adb mdns services`).
+- A porta da Depuração sem fio muda quando ela é desligada ou o celular reinicia. Nesse caso, rode `jarvis pair` de novo.
+
+## Segurança
+
+- O endereço público dá **controle total** do celular. Não compartilhe o link, o QR nem o token.
+- O token tem 256 bits aleatórios, fica em arquivo `600` e é exigido na página e em todas as rotas, exceto `/healthz`. O link completo (`/?t=TOKEN`) troca o token por um cookie `HttpOnly` e redireciona para `/`.
+- O token não é registrado nos logs do servidor, e o texto digitado também não.
+- Para invalidar links antigos: `jarvis reset-token` e depois `jarvis` de novo.
+- O servidor escuta só em `127.0.0.1`; quem publica é o túnel do Cloudflare. O endereço `trycloudflare.com` é temporário e muda quando o túnel reinicia.
+- O programa não grava senhas de contas nem pede dados pessoais.
+
+## Parar
+
+- `Ctrl+C` na sessão do `jarvis`, ou `jarvis stop` em outra sessão. Isso encerra o servidor, o túnel e o wake lock.
+
+## Comandos e variáveis
+
+```text
+jarvis              inicia o servidor e o túnel público
+jarvis --local      só em 127.0.0.1, sem túnel (teste local)
+jarvis pair         pareamento guiado do ADB sem fio
+jarvis link         mostra o link e o QR da sessão que está rodando
+jarvis stop         para tudo
+jarvis reset-token  gera outro token e invalida os links antigos
+jarvis help         ajuda
+```
+
+Opcionais: `JARVIS_PORT=8765`, `JARVIS_FPS=4`, `JARVIS_JPEG_QUALITY=70`, `JARVIS_MAX_WIDTH=720`.
+
+## Problemas comuns
+
+- **"ADB desconectado"**: rode `jarvis pair`; confira se a Depuração sem fio continua ligada e se a porta não mudou.
+- **Porta 8765 ocupada**: `JARVIS_PORT=8766 jarvis`.
+- **Túnel não abre**: confira a internet; rode `pkg install cloudflared`. O painel local continua funcionando com `jarvis --local`.
+- **Tela preta**: o app pode bloquear captura, ou a tela está apagada/bloqueada. Use "Acordar" e desbloqueie no celular.
+- **Acento não digita**: limitação do `input text`; use o teclado do celular.
+- **Tempo real não carrega**: use o modo "Quadros". O MJPEG pode ser segurado por algumas redes ou pelo túnel.
+
+## Testes
+
+Testado nesta entrega, sem Android:
+
+- sintaxe Python, JavaScript do painel e `bash -n`/ShellCheck nos scripts;
+- `install.sh` com `pkg` falso: pacotes, arquivos, token `600`, launcher e `jarvis --help`;
+- comando único real (`curl -fsSL https://raw.githubusercontent.com/Luke23090/jarvis-tela/main/install.sh | bash`) em ambiente Termux falso: baixou as 18 partes do GitHub, remontou o `jarvis.py` idêntico ao fonte, instalou o launcher e gerou o token `600`;
+- servidor completo com ADB falso e cloudflared falso: 84 verificações de token, login, cookie, 401/400/415/413, MJPEG com dois JPEGs, quadro único, tap/swipe/teclas/texto, queda e reconexão do ADB, keepalive, `jarvis link`, `jarvis stop` e encerramento do túnel;
+- túnel rápido real do Cloudflare com `cloudflared` oficial 2026.12.2 para Linux x64 (não ARM64) e ADB falso: painel por HTTPS, status, quadro JPEG, 12 quadros MJPEG em 10 s, toque via POST e encerramento. Esse teste cria um túnel público temporário; rode só se quiser;
+- painel aberto em navegador Chromium (via pré-visualização) com ADB falso: login por token, MJPEG, troca para "Quadros", clique na tela, tecla Voltar e texto com Enter.
+
+Os scripts de teste ficam na pasta local versionada do projeto (não são publicados no GitHub e não são necessários para instalar). Para repetir os testes locais (precisa de Pillow):
+
+```bash
+PYTHONPATH=/caminho/do/pillow python3 tests/smoke_test.py
+PYTHONPATH=/caminho/do/pillow bash tests/install_smoke.sh
+JARVIS_CLOUDFLARED=/caminho/cloudflared python3 tests/real_tunnel_check.py   # opcional, usa internet e túnel público
+```
+
+**Não testado em aparelho real:** `pkg install` no Termux, pareamento `adb pair`/`adb connect` em `127.0.0.1`, `screencap` e `input` reais, whitelist de bateria em cada fabricante, `cloudflared` ARM64 do Termux, QR no terminal e navegador de celular real. Teste primeiro com `jarvis --local` se quiser isolar o túnel.
+
+## Arquivos
+
+- `install.sh` — instalador para Termux.
+- `jarvis.py` — servidor, página, controles, ADB, túnel e CLI (só biblioteca padrão + Pillow opcional). Fica na pasta local versionada; no GitHub o instalador usa `payload/`.
+- `payload/jarvis.b64.00` a `payload/jarvis.b64.17` — o mesmo `jarvis.py` compactado em partes, usado pelo instalador quando ele é baixado do GitHub.
+- `tests/` (somente na pasta local versionada, fora do GitHub) — `smoke_test.py`, `fake_adb.py`, `fake-cloudflared`, `install_smoke.sh` e `real_tunnel_check.py`.
+
+Licença MIT. Veja `LICENSE`.
