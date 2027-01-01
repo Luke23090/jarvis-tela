@@ -61,7 +61,8 @@ Rotas para a IA, todas protegidas pelo token:
 - `/frame.jpg` — último quadro (`?fresh=1` captura um novo);
 - `/api/status` — estado do servidor, incluindo `ui` (intervalo, última árvore, nº de nós e último erro);
 - `GET /api/ui` — roda `adb exec-out uiautomator dump /dev/tty` (com queda para dump em arquivo) e `dumpsys window` e devolve JSON: `package`, `activity`, `window`, `screen` (`width`, `height`), `nodes` (até 120 nós, só com texto, descrição, clicável ou editável; campos `text`, `content_desc`, `class`, `clickable`, `focusable`, `editable`, `nx`, `ny`), `count`, `truncated`, `ts` e `age_ms`. Usa cache de 0,4 s; `?fresh=1` força uma leitura nova;
-- `GET /api/ui/stream` — fluxo SSE (`text/event-stream`). Faz uma leitura a cada 0,8 s enquanto a conexão estiver aberta e envia `event: ui` com o mesmo JSON de `/api/ui` só quando a árvore muda. Erros de ADB viram `event: uierror`; um comentário `: ping` mantém a conexão viva a cada 10 s. Exemplo: `curl -N -H "Authorization: Bearer $TOKEN" https://SEU-LINK/api/ui/stream`.
+- `GET /api/ui/stream` — fluxo SSE (`text/event-stream`) em HTTP/1.1 com `Transfer-Encoding: chunked`. Logo na abertura manda `retry: 2000`, uma linha de preenchimento (comentário SSE) que enche buffers de proxy e, se já houver leitura anterior, a última árvore como primeiro `event: ui`. Depois faz uma leitura a cada 0,8 s e envia `event: ui` com o mesmo JSON de `/api/ui` só quando a árvore muda. Erros de ADB viram `event: uierror`; um comentário `: ping` mantém a conexão viva a cada 10 s. Exemplo: `curl -N -H "Authorization: Bearer $TOKEN" https://SEU-LINK/api/ui/stream`.
+- No painel, a aba "Texto ao vivo" usa o fluxo SSE e cai sozinha para consultas a `GET /api/ui` (a cada 2 s, com o cache padrão, uma por vez) se o fluxo não entregar a primeira árvore em ~3,5 s ou se a conexão falhar. **O túnel rápido `trycloudflare.com` não entrega SSE em `GET`** (limitação do Cloudflare: o corpo fica retido até a conexão fechar; só `POST` ou tipos como o MJPEG passam em fluxo). Pelo link rápido, a aba cai no polling depois de ~3,5 s e continua mostrando o texto; em `jarvis --local` ou em túnel nomeado o fluxo SSE funciona.
 
 ## Manter vivo e reconectar
 
@@ -110,6 +111,7 @@ Opcionais: `JARVIS_PORT=8765`, `JARVIS_FPS=4`, `JARVIS_JPEG_QUALITY=70`, `JARVIS
 - **Tela preta**: o app pode bloquear captura, ou a tela está apagada/bloqueada. Use "Acordar" e desbloqueie no celular.
 - **Acento não digita**: limitação do `input text`; use o teclado do celular.
 - **Tempo real não carrega**: use o modo "Quadros". O MJPEG pode ser segurado por algumas redes ou pelo túnel.
+- **"Texto ao vivo" demora a atualizar pelo link `trycloudflare.com`**: é o túnel rápido do Cloudflare, que não entrega SSE. O painel cai sozinho para consultas a `/api/ui` a cada 2 s; como o `uiautomator` leva de 9 a 15 s no aparelho, a lista muda nesse ritmo. Não precisa fazer nada.
 
 ## Testes
 
@@ -117,10 +119,11 @@ Testado nesta entrega, sem Android:
 
 - sintaxe Python, JavaScript do painel e `bash -n`/ShellCheck nos scripts;
 - `install.sh` com `pkg` falso: pacotes, arquivos, token `600`, launcher e `jarvis --help`;
-- `/api/ui` e `/api/ui/stream` com ADB falso e dump de exemplo: pacote e atividade, filtro de nós, centro normalizado, flags, 401 sem token, estado em `/api/status`, SSE enviando a primeira árvore e só a segunda quando o texto muda, e a aba "Texto ao vivo" no HTML do painel;
-- comando único real (`curl -fsSL https://raw.githubusercontent.com/Luke23090/jarvis-tela/main/install.sh | bash`) em ambiente Termux falso: baixou as 18 partes do GitHub, remontou o `jarvis.py` idêntico ao fonte, instalou o launcher e gerou o token `600`;
+- `/api/ui` e `/api/ui/stream` com ADB falso e dump de exemplo: pacote e atividade, filtro de nós, centro normalizado, flags, 401 sem token, estado em `/api/status`, SSE com `Transfer-Encoding: chunked`, preenchimento e árvore em cache na abertura, envio da árvore nova e só quando o texto muda, e a aba "Texto ao vivo" no HTML do painel;
+- comando único real (`curl -fsSL https://raw.githubusercontent.com/Luke23090/jarvis-tela/main/install.sh | bash`) em ambiente Termux falso: baixou as 21 partes do GitHub, remontou o `jarvis.py` idêntico ao fonte, instalou o launcher e gerou o token `600`;
 - servidor completo com ADB falso e cloudflared falso: 100 verificações de token, login, cookie, 401/400/415/413, MJPEG com dois JPEGs, quadro único, `/api/ui`, `/api/ui/stream`, tap/swipe/teclas/texto, queda e reconexão do ADB, keepalive, `jarvis link`, `jarvis stop` e encerramento do túnel;
 - túnel rápido real do Cloudflare com `cloudflared` oficial 2026.12.2 para Linux x64 (não ARM64) e ADB falso: painel por HTTPS, status, quadro JPEG, 12 quadros MJPEG em 10 s, toque via POST e encerramento. Esse teste cria um túnel público temporário; rode só se quiser;
+- medição do fluxo pelo túnel rápido real (2026.12.2): SSE em `GET` com `text/event-stream` e `chunked` chega com cabeçalhos 200 e corpo vazio enquanto a conexão está aberta, mesmo com 16 KB de preenchimento e a árvore em cache; MJPEG em `GET` passa em fluxo. É a limitação do Cloudflare para túnel rápido; a aba cai para o polling de `GET /api/ui` nesse caso. Em `jarvis --local`, o SSE entrega o primeiro evento na hora (17 KB em menos de 3 s, com chunked);
 - painel aberto em navegador Chromium (via pré-visualização) com ADB falso: login por token, MJPEG, troca para "Quadros", clique na tela, tecla Voltar e texto com Enter.
 
 Os scripts de teste ficam na pasta local versionada do projeto (não são publicados no GitHub e não são necessários para instalar). Para repetir os testes locais (precisa de Pillow):
