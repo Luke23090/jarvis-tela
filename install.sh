@@ -81,7 +81,7 @@ else
   # No GitHub o servidor viaja compactado (gzip + base64) em partes pequenas.
   payload_dir="$(mktemp -d "$SHARE_DIR/jarvis-payload.XXXXXX")"
   part=0
-  while [ "$part" -lt 18 ]; do
+  while [ "$part" -lt 21 ]; do
     num="$(printf '%02d' "$part")"
     if ! curl -fsSL --retry 3 --connect-timeout 20 --max-time 60 "$REPO_RAW/payload/jarvis.b64.$num" -o "$payload_dir/$num"; then
       rm -rf "$payload_dir" "$py_tmp"
@@ -96,7 +96,7 @@ import sys
 from pathlib import Path
 
 parts = sorted(p for p in Path(sys.argv[1]).iterdir() if p.is_file())
-if len(parts) != 18:
+if len(parts) != 21:
     raise SystemExit(1)
 chunks = []
 for part in parts:
