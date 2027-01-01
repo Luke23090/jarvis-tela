@@ -19,7 +19,11 @@ say ""
 command -v pkg >/dev/null 2>&1 || fail "Este instalador foi feito para o Termux. Abra o Termux e rode o comando de novo."
 command -v curl >/dev/null 2>&1 || fail "curl não encontrado. Rode: pkg install curl"
 
+# ---------------------------------------------------------------------------
+# 1. Pacotes
+# ---------------------------------------------------------------------------
 say "[1/4] Instalando pacotes: Python, Pillow, ADB, cloudflared e QR..."
+# </dev/null evita que o pkg leia o próprio script quando ele vem de 'curl | bash'.
 if ! pkg install -y python python-pillow android-tools cloudflared libqrencode termux-tools </dev/null; then
   say "Aviso: a instalação completa falhou em algum pacote opcional. Tentando o essencial..."
   pkg install -y python python-pillow android-tools </dev/null \
@@ -29,6 +33,7 @@ fi
 
 command -v python >/dev/null 2>&1 || fail "Python não encontrado depois da instalação. Rode: pkg install python"
 
+# cloudflared: usa o pacote do Termux; se faltar, baixa o binário ARM64 oficial.
 if ! command -v cloudflared >/dev/null 2>&1; then
   say "cloudflared do Termux indisponível. Baixando o binário ARM64 oficial..."
   mkdir -p "$HOME/.local/bin"
@@ -57,6 +62,9 @@ else
   say "Aviso: Pillow indisponível; os quadros vão em PNG, mais pesados. Rode: pkg install python-pillow"
 fi
 
+# ---------------------------------------------------------------------------
+# 2. Servidor e comando jarvis
+# ---------------------------------------------------------------------------
 say ""
 say "[2/4] Instalando o comando 'jarvis'..."
 mkdir -p "$SHARE_DIR" "$BIN_DIR"
@@ -70,6 +78,7 @@ py_tmp="$(mktemp "$SHARE_DIR/jarvis.py.XXXXXX")"
 if [ -n "$SELF_DIR" ] && [ -f "$SELF_DIR/jarvis.py" ]; then
   cp "$SELF_DIR/jarvis.py" "$py_tmp"
 else
+  # No GitHub o servidor viaja compactado (gzip + base64) em partes pequenas.
   payload_dir="$(mktemp -d "$SHARE_DIR/jarvis-payload.XXXXXX")"
   part=0
   while [ "$part" -lt 26 ]; do
@@ -127,6 +136,7 @@ chmod 755 "$bin_tmp"
 mv "$bin_tmp" "$BIN"
 say "Comando instalado em: $BIN"
 
+# Token aleatório gerado já na instalação (o servidor reaproveita este arquivo).
 CONFIG_DIR="${JARVIS_HOME:-$HOME/.config/jarvis}"
 if [ -z "${JARVIS_TOKEN:-}" ]; then
   python - "$CONFIG_DIR/token" <<'PY'
@@ -146,6 +156,9 @@ PY
   say "Token de acesso: gerado e guardado com permissão 600 (não é mostrado aqui)."
 fi
 
+# ---------------------------------------------------------------------------
+# 3. Pareamento ADB (interativo quando existe terminal)
+# ---------------------------------------------------------------------------
 say ""
 say "[3/4] Pareamento do ADB sem fio"
 PAIRED=0
@@ -162,6 +175,9 @@ else
   say "Depois rode 'jarvis pair' no Termux para conectar o ADB."
 fi
 
+# ---------------------------------------------------------------------------
+# 4. Fim
+# ---------------------------------------------------------------------------
 say ""
 say "[4/4] Instalação concluída."
 say ""
