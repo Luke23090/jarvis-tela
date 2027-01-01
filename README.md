@@ -3,6 +3,7 @@
 Faz o J.A.R.V.I.S. ver e controlar a tela de um celular Android sem root e sem PC. Tudo roda no Termux, no próprio aparelho:
 
 - captura a tela com `adb exec-out screencap -p` e entrega em JPEG (MJPEG);
+- lê a tela em texto pela árvore de acessibilidade do Android (`uiautomator dump`) e transmite ao vivo por SSE;
 - traduz toques, arrastos, texto e teclas em `adb shell input ...`;
 - pareia a Depuração sem fio do Android com o próprio aparelho (`adb pair` e `adb connect` em `127.0.0.1`);
 - mantém o Termux vivo com `termux-wake-lock` e comandos de bateria via ADB;
@@ -27,7 +28,7 @@ O instalador:
 
 Se preferir baixar o instalador antes de executar: `curl -fsSL -O https://raw.githubusercontent.com/Luke23090/jarvis-tela/main/install.sh` e depois `bash install.sh`. Nesse caso ele baixa o servidor do GitHub e instala igual.
 
-No GitHub, o servidor viaja compactado (gzip + base64) em 18 partes na pasta `payload/`; o instalador baixa, junta, descompacta e confere antes de instalar. Nesta pasta versionada fica o código-fonte legível `jarvis.py` (o mesmo conteúdo).
+No GitHub, o servidor viaja compactado (gzip + base64) em 21 partes na pasta `payload/`; o instalador baixa, junta, descompacta e confere antes de instalar. Nesta pasta versionada fica o código-fonte legível `jarvis.py` (o mesmo conteúdo).
 
 ## O que fazer no celular, passo a passo
 
@@ -46,13 +47,21 @@ Para parear de novo depois (por exemplo, depois de reiniciar o celular ou deslig
 
 ## Como usar o painel
 
+- **Abas "Tela ao vivo" e "Texto ao vivo"**: a primeira mostra a tela em imagens. A segunda mostra a tela em texto, sem screenshots: pacote e atividade da janela e a lista de nós da árvore de acessibilidade com texto, descrição, classe, flags (clicável, focável, editável) e centro em `nx, ny` normalizados, no mesmo sistema de `/api/tap`. A lista atualiza sozinha a cada ~0,8 s e só redesenha quando a árvore muda. A aba funciona no navegador do celular; o vídeo é pausado enquanto ela está aberta.
 - **Tela**: toque/clique = `tap`; segure e arraste = `swipe` (rolar, trocar de tela, abrir menus).
 - **Modos**: "Tempo real" usa MJPEG contínuo. "Quadros" busca um JPEG novo várias vezes por segundo. Se o MJPEG não passar pelo túnel, o painel troca para "Quadros" sozinho.
 - **Teclas**: Voltar, Início (Home), Recentes, Enter, Apagar, Tab, Esc, Menu, direcionais, Volume, Buscar, Acordar, Dormir e páginas.
 - **Digitar**: campo de texto com "Digitar" e "Digitar + Enter". O `input text` do ADB aceita texto sem acento; para acentos e emojis, use o teclado do próprio celular.
 - Aplicativos que bloqueiam captura por segurança (bancos, alguns vídeos) podem aparecer pretos.
 
-Rotas para a IA, todas protegidas pelo token: `/` (painel), `/stream` (MJPEG), `/frame.jpg` (último quadro; `?fresh=1` captura um novo) e `/api/status`.
+Rotas para a IA, todas protegidas pelo token:
+
+- `/` — painel;
+- `/stream` — vídeo MJPEG;
+- `/frame.jpg` — último quadro (`?fresh=1` captura um novo);
+- `/api/status` — estado do servidor, incluindo `ui` (intervalo, última árvore, nº de nós e último erro);
+- `GET /api/ui` — roda `adb exec-out uiautomator dump /dev/tty` (com queda para dump em arquivo) e `dumpsys window` e devolve JSON: `package`, `activity`, `window`, `screen` (`width`, `height`), `nodes` (até 120 nós, só com texto, descrição, clicável ou editável; campos `text`, `content_desc`, `class`, `clickable`, `focusable`, `editable`, `nx`, `ny`), `count`, `truncated`, `ts` e `age_ms`. Usa cache de 0,4 s; `?fresh=1` força uma leitura nova;
+- `GET /api/ui/stream` — fluxo SSE (`text/event-stream`). Faz uma leitura a cada 0,8 s enquanto a conexão estiver aberta e envia `event: ui` com o mesmo JSON de `/api/ui` só quando a árvore muda. Erros de ADB viram `event: uierror`; um comentário `: ping` mantém a conexão viva a cada 10 s. Exemplo: `curl -N -H "Authorization: Bearer $TOKEN" https://SEU-LINK/api/ui/stream`.
 
 ## Manter vivo e reconectar
 
@@ -108,8 +117,9 @@ Testado nesta entrega, sem Android:
 
 - sintaxe Python, JavaScript do painel e `bash -n`/ShellCheck nos scripts;
 - `install.sh` com `pkg` falso: pacotes, arquivos, token `600`, launcher e `jarvis --help`;
+- `/api/ui` e `/api/ui/stream` com ADB falso e dump de exemplo: pacote e atividade, filtro de nós, centro normalizado, flags, 401 sem token, estado em `/api/status`, SSE enviando a primeira árvore e só a segunda quando o texto muda, e a aba "Texto ao vivo" no HTML do painel;
 - comando único real (`curl -fsSL https://raw.githubusercontent.com/Luke23090/jarvis-tela/main/install.sh | bash`) em ambiente Termux falso: baixou as 18 partes do GitHub, remontou o `jarvis.py` idêntico ao fonte, instalou o launcher e gerou o token `600`;
-- servidor completo com ADB falso e cloudflared falso: 84 verificações de token, login, cookie, 401/400/415/413, MJPEG com dois JPEGs, quadro único, tap/swipe/teclas/texto, queda e reconexão do ADB, keepalive, `jarvis link`, `jarvis stop` e encerramento do túnel;
+- servidor completo com ADB falso e cloudflared falso: 100 verificações de token, login, cookie, 401/400/415/413, MJPEG com dois JPEGs, quadro único, `/api/ui`, `/api/ui/stream`, tap/swipe/teclas/texto, queda e reconexão do ADB, keepalive, `jarvis link`, `jarvis stop` e encerramento do túnel;
 - túnel rápido real do Cloudflare com `cloudflared` oficial 2026.12.2 para Linux x64 (não ARM64) e ADB falso: painel por HTTPS, status, quadro JPEG, 12 quadros MJPEG em 10 s, toque via POST e encerramento. Esse teste cria um túnel público temporário; rode só se quiser;
 - painel aberto em navegador Chromium (via pré-visualização) com ADB falso: login por token, MJPEG, troca para "Quadros", clique na tela, tecla Voltar e texto com Enter.
 
@@ -121,13 +131,13 @@ PYTHONPATH=/caminho/do/pillow bash tests/install_smoke.sh
 JARVIS_CLOUDFLARED=/caminho/cloudflared python3 tests/real_tunnel_check.py   # opcional, usa internet e túnel público
 ```
 
-**Não testado em aparelho real:** `pkg install` no Termux, pareamento `adb pair`/`adb connect` em `127.0.0.1`, `screencap` e `input` reais, whitelist de bateria em cada fabricante, `cloudflared` ARM64 do Termux, QR no terminal e navegador de celular real. Teste primeiro com `jarvis --local` se quiser isolar o túnel.
+**Não testado em aparelho real:** `pkg install` no Termux, pareamento `adb pair`/`adb connect` em `127.0.0.1`, `screencap` e `input` reais, `uiautomator dump` e `dumpsys window` reais (inclusive o formato do campo de janela ativa em cada versão do Android e a queda para dump em arquivo), whitelist de bateria em cada fabricante, `cloudflared` ARM64 do Termux, QR no terminal e navegador de celular real. A aba "Texto ao vivo" não foi aberta em navegador de celular nem atrás do túnel real; o SSE foi testado direto no servidor local. Teste primeiro com `jarvis --local` se quiser isolar o túnel.
 
 ## Arquivos
 
 - `install.sh` — instalador para Termux.
-- `jarvis.py` — servidor, página, controles, ADB, túnel e CLI (só biblioteca padrão + Pillow opcional). Fica na pasta local versionada; no GitHub o instalador usa `payload/`.
-- `payload/jarvis.b64.00` a `payload/jarvis.b64.17` — o mesmo `jarvis.py` compactado em partes, usado pelo instalador quando ele é baixado do GitHub.
+- `jarvis.py` — servidor, página, controles, ADB, túnel e CLI (só biblioteca padrão + Pillow opcional).
+- `payload/jarvis.b64.00` a `payload/jarvis.b64.20` — o mesmo `jarvis.py` compactado em partes, usado pelo instalador quando ele é baixado do GitHub.
 - `tests/` (somente na pasta local versionada, fora do GitHub) — `smoke_test.py`, `fake_adb.py`, `fake-cloudflared`, `install_smoke.sh` e `real_tunnel_check.py`.
 
 Licença MIT. Veja `LICENSE`.
