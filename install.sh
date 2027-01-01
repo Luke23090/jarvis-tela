@@ -101,9 +101,9 @@ if len(parts) != 26:
 chunks = []
 for part in parts:
     raw = part.read_bytes().strip()
-    if not raw.startswith(b":"):
-        raise SystemExit(1)
-    chunks.append(raw[1:])
+    if raw.startswith(b":"):
+        raw = raw[1:]
+    chunks.append(raw)
 data = gzip.decompress(base64.b64decode(b"".join(chunks)))
 if b"JARVIS_SCREEN_SERVER" not in data:
     raise SystemExit(1)
