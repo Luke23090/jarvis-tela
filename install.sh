@@ -123,82 +123,9 @@ fi
 chmod 755 "$py_tmp"
 mv "$py_tmp" "$SHARE_DIR/jarvis.py"
 
-bin_tmp="$(mktemp "$BIN_DIR/jarvis.XXXXXX")"
+# Binario de chamada
+bin_tmp="$(mktemp "$RIN_DIR/jarvis.XXXXXX")"
 cat > "$bin_tmp" <<'LAUNCHER'
 #!/usr/bin/env bash
 set -euo pipefail
 if [ "$#" -eq 0 ]; then
-  printf '%s\n' "Entrando no servidor..."
-fi
-exec python "$HOME/.local/share/jarvis-tela/jarvis.py" "$@"
-LAUNCHER
-chmod 755 "$bin_tmp"
-mv "$bin_tmp" "$BIN"
-say "Comando instalado em: $BIN"
-
-# Token aleatório gerado já na instalação (o servidor reaproveita este arquivo).
-CONFIG_DIR="${JARVIS_HOME:-$HOME/.config/jarvis}"
-if [ -z "${JARVIS_TOKEN:-}" ]; then
-  python - "$CONFIG_DIR/token" <<'PY'
-import os
-import secrets
-import sys
-
-path = sys.argv[1]
-if not os.path.exists(path) or os.path.getsize(path) == 0:
-    folder = os.path.dirname(path)
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(secrets.token_urlsafe(32) + "\n")
-    os.chmod(path, 0o600)
-PY
-  say "Token de acesso: gerado e guardado com permissão 600 (não é mostrado aqui)."
-fi
-
-# ---------------------------------------------------------------------------
-# 3. Pareamento ADB (interativo quando existe terminal)
-# ---------------------------------------------------------------------------
-say ""
-say "[3/4] Pareamento do ADB sem fio"
-PAIRED=0
-if [ "${JARVIS_NO_PAIR:-0}" = "1" ]; then
-  say "Pareamento pulado por JARVIS_NO_PAIR=1."
-elif { : </dev/tty; } 2>/dev/null; then
-  if "$BIN" pair </dev/tty; then
-    PAIRED=1
-  else
-    say "Pareamento não concluído agora. Você pode fazer depois com: jarvis pair"
-  fi
-else
-  say "Sem terminal interativo para o pareamento agora."
-  say "Depois rode 'jarvis pair' no Termux para conectar o ADB."
-fi
-
-# ---------------------------------------------------------------------------
-# 4. Fim
-# ---------------------------------------------------------------------------
-say ""
-say "[4/4] Instalação concluída."
-say ""
-say "COMO USAR"
-say "  1. Ative a Depuração sem fio (o instalador já tentou parear)."
-say "  2. Digite: jarvis"
-say "  3. Copie o LINK que aparecer (ou leia o QR) e envie para o J.A.R.V.I.S."
-if [ "$PAIRED" -eq 1 ]; then
-  say "     O ADB já está conectado."
-else
-  say "     Se o ADB ainda não estiver conectado, rode 'jarvis pair' em outra sessão do Termux."
-fi
-say ""
-say "PARA MANTER VIVO"
-say "  - Configurações > Apps > Termux > Bateria > Sem restrições."
-say "  - Deixe a notificação do Termux ativa e não feche o app pelos recentes."
-say ""
-say "PARA PARAR"
-say "  - Ctrl+C na sessão do jarvis, ou: jarvis stop"
-say ""
-say "SEGURANÇA"
-say "  - O link contém um token aleatório e dá controle total do celular."
-say "  - Não compartilhe o link nem o QR. Para invalidar, rode: jarvis reset-token"
-say ""
